@@ -23,12 +23,20 @@ router = APIRouter()
 
 
 @router.get("/")
-async def home(
-    request: Request, 
-    usuario: UserDepend,
-    conexion: ConexionDepend):
+async def home(request: Request, usuario: UserDepend, conexion: ConexionDepend):
+    # Cada rol va a su panel; solo el estudiante se queda aquí
+    if usuario.rol != "estudiante":
+        destino = {"profesor": "/profesor", "administrador": "/administrador"}.get(
+            usuario.rol, "/login"
+        )
+        return RedirectResponse(destino, status_code=status.HTTP_303_SEE_OTHER)
+
     estudiante = await obtener_estudiante_por_usuario_id(conexion, usuario.id)
-    horas = await horas_obtenidas(conexion, estudiante["id_estudiante"])
+    horas = (
+        await horas_obtenidas(conexion, estudiante["id_estudiante"])
+        if estudiante is not None
+        else 0
+    )
     return templates.TemplateResponse(
         request=request, name="panel_estudiante.html", context={"usuario": usuario, "estudiante": estudiante, "horas": horas}
     )
