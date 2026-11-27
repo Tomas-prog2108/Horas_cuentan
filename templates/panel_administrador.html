@@ -1,11 +1,94 @@
-<!DOCTYPE html>
-<html lang="en">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Document</title>
-</head>
-<body>
-    
-</body>
-</html>
+{% extends "base_administrador.html" %}
+
+{% block titulo %}Usuarios{% endblock %}
+
+{% block main %}
+{% set etiquetas = {"estudiante": "Estudiante", "profesor": "Profesor", "administrador": "Administrador"} %}
+<main class="contenedor">
+
+    <div class="encabezado-pagina">
+        <div>
+            <h1>Gestión de usuarios</h1>
+            <p>Crea, edita y elimina las cuentas de estudiantes, profesores y administradores.</p>
+        </div>
+        <a href="/administrador/usuarios/nuevo" class="btn btn-primario"><i class="fa-solid fa-plus"></i> Nuevo usuario</a>
+    </div>
+
+    {% if mensaje %}
+        <p class="aviso aviso-ok">{{ mensaje }}</p>
+    {% endif %}
+
+    <div class="tarjetas-resumen">
+        {% for clave, texto in etiquetas.items() %}
+        <a class="tarjeta-resumen {% if rol == clave %}activa{% endif %}" href="/administrador?rol={{ clave }}">
+            <span class="resumen-numero">{{ conteo[clave] }}</span>
+            <span class="resumen-texto">{{ texto }}{{ "s" if conteo[clave] != 1 else "" }}</span>
+        </a>
+        {% endfor %}
+    </div>
+
+    <form class="filtros" method="get" action="/administrador">
+        <input type="search" name="q" class="campo" placeholder="Buscar por nombre o documento..." value="{{ q }}">
+        <select name="rol" class="campo">
+            <option value="">Todos los tipos</option>
+            {% for clave, texto in etiquetas.items() %}
+                <option value="{{ clave }}" {% if rol == clave %}selected{% endif %}>{{ texto }}</option>
+            {% endfor %}
+        </select>
+        <button type="submit" class="btn btn-secundario">Filtrar</button>
+        {% if q or rol %}
+            <a href="/administrador" class="btn btn-texto">Limpiar</a>
+        {% endif %}
+    </form>
+
+    <div class="tabla-wrap">
+        <table class="tabla-usuarios">
+            <thead>
+                <tr>
+                    <th>Documento</th>
+                    <th>Nombre</th>
+                    <th>Tipo</th>
+                    <th>Grupo</th>
+                    <th>Creado</th>
+                    <th class="col-acciones">Acciones</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in usuarios %}
+                <tr>
+                    <td class="mono">{{ u.identificacion }}</td>
+                    <td>
+                        {% if u.nombre %}
+                            {{ u.nombre }}
+                        {% else %}
+                            <span class="sin-perfil" title="Este usuario no tiene perfil. Edítalo para completarlo.">Sin perfil</span>
+                        {% endif %}
+                        {% if u.id == usuario.id %}<span class="etiqueta-yo">Tú</span>{% endif %}
+                    </td>
+                    <td><span class="badge badge-{{ u.rol }}">{{ etiquetas[u.rol] }}</span></td>
+                    <td>{{ u.grupo or "—" }}</td>
+                    <td>{{ u.creado_en.strftime("%d/%m/%Y") if u.creado_en else "—" }}</td>
+                    <td class="col-acciones">
+                        <a class="btn btn-mini btn-secundario" href="/administrador/usuarios/{{ u.id }}/editar">Editar</a>
+                        {% if u.id != usuario.id %}
+                        <button class="btn btn-mini btn-peligro"
+                                hx-delete="/administrador/usuarios/{{ u.id }}"
+                                hx-target="closest tr"
+                                hx-swap="outerHTML"
+                                hx-confirm="¿Eliminar a «{{ u.nombre or u.identificacion }}»?{% if u.rol == 'estudiante' %} También se borrarán sus inscripciones y horas registradas.{% endif %} Esta acción no se puede deshacer.">Eliminar</button>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% else %}
+                <tr><td colspan="6" class="vacio">No se encontraron usuarios.</td></tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+
+</main>
+{% endblock %}
+
+{% block script %}
+<script src="https://unpkg.com/htmx.org@2.0.4"></script>
+{% endblock %}

@@ -2,8 +2,8 @@ import asyncpg
 
 from app.repositorio import obtener_usuario_por_identificacion
 from app.modelos import UsuarioEnBD
-from app.seguridad import DUMMY_HASH, verify_password
 """Revisar"""
+from app.seguridad import DUMMY_HASH, get_password_hash, verify_password
 from datetime import date, time
 from decimal import ROUND_HALF_UP, Decimal
 from fastapi import UploadFile
@@ -11,7 +11,7 @@ from starlette.concurrency import run_in_threadpool
 from pathlib import Path
 from uuid import uuid4
 from app.config import DIRECTORIO_EVIDENCIAS
-from app.repositorio import obtener_proyectos_del_estudiante, horas_acumuladas, insertar_horas, proyecto_inscrito_bloqueado, contar_inscritos, insertar_inscripcion, proyecto_para_inscripcion
+from app.repositorio import obtener_proyectos_del_estudiante, horas_acumuladas, insertar_horas, proyecto_inscrito_bloqueado, contar_inscritos, insertar_inscripcion, proyecto_para_inscripcion, actualizar_contrasena, actualizar_identificacion, crear_usuario, eliminar_usuario, guardar_perfil, obtener_usuario_completo
 
 
 async def autenticar_usuario(
@@ -200,4 +200,133 @@ async def inscribir_estudiante(conexion, estudiante_id: int, proyecto_id: int) -
         nuevo = await insertar_inscripcion(conexion, estudiante_id, proyecto_id)
         if nuevo is None:
             raise ErrorInscripcion("Ya estás inscrito en este proyecto.", 409)
+
+
+
+
+ROLES = ("estudiante", "profesor", "administrador")
+
+
+class ErrorUsuario(Exception):
+    """Regla incumplida; el mensaje se muestra al administrador."""
+
+    def __init__(self, mensaje: str, status_code: int = 422):
+        super().__init__(mensaje)
+        self.status_code = status_code
+
+
+def _limpiar(identificacion: str, nombre: str, grupo: str | None) -> tuple[str, str, str | None]:
+    identificacion = identificacion.strip()
+    nombre = " ".join(nombre.split())            # quita espacios dobles
+    grupo = (grupo or "").strip() or None
+    return identificacion, nombre, grupo
+
+
+def _validar(
+    rol: str, identificacion: str, nombre: str, grupo: str | None,
+    contrasena: str, *, exigir_contrasena: bool,
+) -> None:
+    if rol not in ROLES:
+        raise ErrorUsuario("Selecciona un tipo de usuario válido.")
+    if not (4 <= len(identificacion) <= 40) or not identificacion.isalnum():
+        raise ErrorUsuario("El documento debe tener entre 4 y 40 caracteres, solo letras y números.")
+    if not nombre or len(nombre) > 100:
+        raise ErrorUsuario("El nombre es obligatorio (máximo 100 caracteres).")
+    if rol == "estudiante" and (not grupo or len(grupo) > 10):
+        raise ErrorUsuario("El grupo es obligatorio para estudiantes (máximo 10 caracteres).")
+    if exigir_contrasena or contrasena:
+        if not (8 <= len(contrasena) <= 128):
+            raise ErrorUsuario("La contraseña debe tener entre 8 y 128 caracteres.")
+
+
+async def crear_usuario_con_perfil(
+    conexion, *, rol: str, identificacion: str, nombre: str,
+    grupo: str | None, contrasena: str, horas_meta: str | int | None = "",   # ← nueva
+) -> None:
+    rol = rol.strip()
+    identificacion, nombre, grupo = _limpiar(identificacion, nombre, grupo)
+    _validar(rol, identificacion, nombre, grupo, contrasena, exigir_contrasena=True)
+    meta = _validar_meta(rol, horas_meta)                                     # ← nueva
+    if rol != "estudiante":
+        grupo = None
+
+    hash_ = await run_in_threadpool(get_password_hash, contrasena)
+
+    try:
+        async with conexion.transaction():
+            usuario = await crear_usuario(
+                conexion,
+                identificacion=identificacion,
+                contrasena_hasheada=hash_,
+                rol=rol,
+            )
+            await guardar_perfil(conexion, rol, usuario.id, nombre, grupo, meta)
+    except asyncpg.UniqueViolationError:
+        raise ErrorUsuario("Ya existe un usuario con ese documento.", 409) from None
+
+
+async def actualizar_usuario_con_perfil(
+    conexion, usuario_id: int, *, identificacion: str, nombre: str,
+    grupo: str | None, contrasena: str, horas_meta: str | int | None = "",    # ← nueva
+) -> None:
+    actual = await obtener_usuario_completo(conexion, usuario_id)
+    if actual is None:
+        raise ErrorUsuario("El usuario no existe.", 404)
+
+    rol = actual["rol"]                          # el rol sale de la base, no del formulario
+    identificacion, nombre, grupo = _limpiar(identificacion, nombre, grupo)
+    _validar(rol, identificacion, nombre, grupo, contrasena, exigir_contrasena=False)
+    meta = _validar_meta(rol, horas_meta)                                     # ← nueva
+    if rol != "estudiante":
+        grupo = None
+
+
+    hash_ = await run_in_threadpool(get_password_hash, contrasena) if contrasena else None
+
+    try:
+        async with conexion.transaction():
+            if identificacion != actual["identificacion"]:
+                await actualizar_identificacion(conexion, usuario_id, identificacion)
+            await guardar_perfil(conexion, rol, usuario_id, nombre, grupo, meta)
+            if hash_ is not None:
+                await actualizar_contrasena(conexion, usuario_id, hash_)
+    except asyncpg.UniqueViolationError:
+        raise ErrorUsuario("Ya existe otro usuario con ese documento.", 409) from None
+
+
+async def eliminar_usuario_admin(conexion, usuario_id: int, admin_id: int) -> None:
+    if usuario_id == admin_id:
+        raise ErrorUsuario("No puedes eliminar tu propia cuenta.", 409)
+    try:
+        eliminado = await eliminar_usuario(conexion, usuario_id)
+    except asyncpg.ForeignKeyViolationError:
+        raise ErrorUsuario(
+            "No se puede eliminar: este profesor tiene proyectos u horas registradas "
+            "a su nombre. Elimina sus proyectos primero.",
+            409,
+        ) from None
+    if not eliminado:
+        raise ErrorUsuario("El usuario no existe.", 404)
+
+
+# Metas permitidas: la clave es el valor que se guarda en estudiantes.horas_meta
+METAS_HORAS = {
+    40: "Media técnica",
+    80: "Académico (sin media técnica)",
+}
+
+
+def _validar_meta(rol: str, horas_meta: str | int | None) -> int | None:
+    """Solo aplica a estudiantes: debe ser una de las metas permitidas."""
+    if rol != "estudiante":
+        return None
+    try:
+        meta = int(horas_meta)
+    except (TypeError, ValueError):
+        raise ErrorUsuario(
+            "Selecciona si el estudiante es de media técnica o académico."
+        ) from None
+    if meta not in METAS_HORAS:
+        raise ErrorUsuario("La meta de horas no es válida. Elige una de las opciones.")
+    return meta
 

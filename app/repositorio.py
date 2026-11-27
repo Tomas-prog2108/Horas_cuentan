@@ -370,3 +370,105 @@ async def insertar_inscripcion(
         estudiante_id,
         proyecto_id,
     )
+
+_SELECT_USUARIO = """
+    SELECT u.id, u.identificacion, u.rol, u.creado_en,
+           COALESCE(e.nombre, p.nombre, a.nombre) AS nombre,
+           e.grupo, e.horas_meta
+    FROM usuarios u
+    LEFT JOIN estudiantes e     ON e.id_usuario = u.id
+    LEFT JOIN profesores p      ON p.id_usuario = u.id
+    LEFT JOIN administradores a ON a.id_usuario = u.id
+"""
+
+
+async def listar_usuarios(
+    conexion: asyncpg.Connection, busqueda: str = "", rol: str = ""
+) -> list[dict]:
+    filas = await conexion.fetch(
+        _SELECT_USUARIO
+        + """
+        WHERE ($2::text = '' OR u.rol = $2)
+          AND ($1::text = ''
+               OR strpos(lower(u.identificacion), lower($1)) > 0
+               OR strpos(lower(COALESCE(e.nombre, p.nombre, a.nombre, '')), lower($1)) > 0)
+        ORDER BY u.rol, nombre, u.identificacion
+        LIMIT 500""",
+        busqueda,
+        rol,
+    )
+    return [dict(f) for f in filas]
+
+
+async def obtener_usuario_completo(
+    conexion: asyncpg.Connection, usuario_id: int
+) -> dict | None:
+    fila = await conexion.fetchrow(_SELECT_USUARIO + " WHERE u.id = $1", usuario_id)
+    return dict(fila) if fila else None
+
+
+async def contar_usuarios_por_rol(conexion: asyncpg.Connection) -> dict[str, int]:
+    filas = await conexion.fetch("SELECT rol, COUNT(*) AS total FROM usuarios GROUP BY rol")
+    conteo = {"estudiante": 0, "profesor": 0, "administrador": 0}
+    conteo.update({f["rol"]: f["total"] for f in filas})
+    return conteo
+
+
+async def guardar_perfil(
+    conexion: asyncpg.Connection,
+    rol: str,
+    usuario_id: int,
+    nombre: str,
+    grupo: str | None = None,
+    horas_meta: int | None = None,
+) -> None:
+    """Crea o actualiza la carpeta del usuario en la tabla de su rol."""
+    if rol == "estudiante":
+        await conexion.execute(
+            """INSERT INTO estudiantes (id_usuario, nombre, grupo, horas_meta)
+               VALUES ($1, $2, $3, $4)
+               ON CONFLICT (id_usuario)
+               DO UPDATE SET nombre = EXCLUDED.nombre,
+                             grupo = EXCLUDED.grupo,
+                             horas_meta = EXCLUDED.horas_meta""",
+            usuario_id, nombre, grupo, horas_meta,
+        )
+    elif rol == "profesor":
+        await conexion.execute(
+            """INSERT INTO profesores (id_usuario, nombre)
+               VALUES ($1, $2)
+               ON CONFLICT (id_usuario) DO UPDATE SET nombre = EXCLUDED.nombre""",
+            usuario_id, nombre,
+        )
+    elif rol == "administrador":
+        await conexion.execute(
+            """INSERT INTO administradores (id_usuario, nombre)
+               VALUES ($1, $2)
+               ON CONFLICT (id_usuario) DO UPDATE SET nombre = EXCLUDED.nombre""",
+            usuario_id, nombre,
+        )
+    else:
+        raise ValueError(f"Rol desconocido: {rol!r}")
+
+
+async def actualizar_identificacion(
+    conexion: asyncpg.Connection, usuario_id: int, identificacion: str
+) -> None:
+    await conexion.execute(
+        "UPDATE usuarios SET identificacion = $2 WHERE id = $1",
+        usuario_id, identificacion,
+    )
+
+
+async def actualizar_contrasena(
+    conexion: asyncpg.Connection, usuario_id: int, contrasena_hasheada: str
+) -> None:
+    await conexion.execute(
+        "UPDATE usuarios SET contrasena_hasheada = $2 WHERE id = $1",
+        usuario_id, contrasena_hasheada,
+    )
+
+
+async def eliminar_usuario(conexion: asyncpg.Connection, usuario_id: int) -> bool:
+    resultado = await conexion.execute("DELETE FROM usuarios WHERE id = $1", usuario_id)
+    return resultado == "DELETE 1"

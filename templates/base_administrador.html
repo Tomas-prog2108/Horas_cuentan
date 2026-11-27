@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{% block titulo %}Administración{% endblock %} · Horas que cuentan</title>
+    <link href="https://fonts.googleapis.com/css2?family=Sora:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <link rel="stylesheet" href="/static/css/admin.css">
+    {% block head %}{% endblock %}
+</head>
+<body>
+    <header class="topbar">
+        <a class="marca" href="/administrador">
+            <span class="marca-icono">HC</span>
+            <span>Horas que cuentan <small>Administración</small></span>
+        </a>
+        <nav class="topbar-nav">
+            <a href="/administrador" class="activo"><i class="fa-solid fa-users"></i> Usuarios</a>
+        </nav>
+        <div class="topbar-usuario">
+            <span class="mono">{{ usuario.identificacion }}</span>
+            <a class="btn btn-secundario btn-mini" href="/logout">Salir</a>
+        </div>
+    </header>
+
+    {% block main %}{% endblock %}
+
+    <script src="/static/js/admin.js" defer></script>
+    {% block script %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,102 @@
+{% extends "base_administrador.html" %}
+
+{% block titulo %}{{ titulo }}{% endblock %}
+
+{% block main %}
+{% set editando = (modo == "editar") %}
+{% set etiquetas = {"estudiante": "Estudiante", "profesor": "Profesor", "administrador": "Administrador"} %}
+<main class="contenedor contenedor-estrecho">
+
+    <a href="/administrador" class="volver"><i class="fa-solid fa-arrow-left"></i> Volver a usuarios</a>
+
+    <div class="encabezado-pagina">
+        <div>
+            <h1>{{ titulo }}</h1>
+            <p>{{ "Modifica los datos de la cuenta." if editando else "Elige el tipo de usuario y completa sus datos." }}</p>
+        </div>
+    </div>
+
+    {% if error %}
+        <p class="aviso aviso-error">{{ error }}</p>
+    {% endif %}
+
+    <form method="post" action="{{ accion }}" class="formulario">
+
+        <div class="grid-form">
+
+            <div class="campo-grupo campo-completo">
+                <label class="campo-label" for="rol">Tipo de usuario</label>
+                <select id="rol" class="campo" {% if editando %}disabled{% else %}name="rol" required{% endif %}>
+                    <option value="" disabled {% if not valores.rol %}selected{% endif %}>Selecciona un tipo</option>
+                    {% for clave, texto in etiquetas.items() %}
+                        <option value="{{ clave }}" {% if valores.rol == clave %}selected{% endif %}>{{ texto }}</option>
+                    {% endfor %}
+                </select>
+                {% if editando %}
+                    <p class="ayuda">El tipo no se puede cambiar. Si te equivocaste, elimina el usuario y créalo de nuevo.</p>
+                {% endif %}
+            </div>
+
+            {% set metas_validas = metas.keys()|map('string')|list %}
+            <div class="campo-grupo" id="campo-meta" {% if valores.rol != "estudiante" %}hidden{% endif %}>
+                <label class="campo-label" for="horas_meta">Meta de horas (según su modalidad)</label>
+                <select id="horas_meta" name="horas_meta" class="campo">
+                    <option value="" disabled {% if valores.horas_meta|string not in metas_validas %}selected{% endif %}>Selecciona la modalidad</option>
+                    {% for horas, texto in metas.items() %}
+                        <option value="{{ horas }}" {% if valores.horas_meta|string == horas|string %}selected{% endif %}>{{ texto }}: {{ horas }} horas</option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="campo-grupo">
+                <label class="campo-label" for="identificacion">Documento de identidad</label>
+                <input type="text" id="identificacion" name="identificacion" class="campo"
+                       value="{{ valores.identificacion }}" required minlength="4" maxlength="40"
+                       placeholder="Con este documento iniciará sesión" autocomplete="off">
+            </div>
+
+            <div class="campo-grupo">
+                <label class="campo-label" for="nombre">Nombre completo</label>
+                <input type="text" id="nombre" name="nombre" class="campo"
+                       value="{{ valores.nombre }}" required maxlength="100"
+                       placeholder="Ej. Ana María Pérez" autocomplete="off">
+            </div>
+
+            <div class="campo-grupo" id="campo-grupo" {% if valores.rol != "estudiante" %}hidden{% endif %}>
+                <label class="campo-label" for="grupo">Grupo</label>
+                <input type="text" id="grupo" name="grupo" class="campo"
+                       value="{{ valores.grupo }}" maxlength="10" placeholder="Ej. 10A" autocomplete="off">
+            </div>
+
+            <div class="campo-grupo campo-completo">
+                <label class="campo-label" for="contrasena">
+                    {{ "Nueva contraseña (opcional)" if editando else "Contraseña inicial" }}
+                </label>
+                <div class="fila-contrasena">
+                    <input type="password" id="contrasena" name="contrasena" class="campo"
+                           minlength="8" maxlength="128" autocomplete="new-password"
+                           {% if not editando %}required{% endif %}>
+                    <button type="button" class="btn btn-secundario" id="btn-ver">Ver</button>
+                    <button type="button" class="btn btn-secundario" id="btn-generar">Generar</button>
+                </div>
+                <p class="ayuda" id="ayuda-contrasena">
+                    {% if editando %}
+                        Déjala vacía para conservar la actual. Mínimo 8 caracteres.
+                    {% else %}
+                        Mínimo 8 caracteres. Se guarda cifrada: luego no podrás verla, solo restablecerla.
+                    {% endif %}
+                </p>
+            </div>
+
+        </div>
+
+        <div class="acciones-form">
+            <a href="/administrador" class="btn btn-texto">Cancelar</a>
+            <button type="submit" class="btn btn-primario">
+                <i class="fa-solid fa-floppy-disk"></i> {{ "Guardar cambios" if editando else "Crear usuario" }}
+            </button>
+        </div>
+
+    </form>
+</main>
+{% endblock %}

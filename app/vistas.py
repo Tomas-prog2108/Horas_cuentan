@@ -45,14 +45,7 @@ async def panel_estudiante(
         request=request, name="panel_estudiante.html", context={"usuario": usuario, "estudiante": estudiante, "horas": horas}
     )
 
-@router.get("/administrador")
-async def panel_administrador(
-    request: Request,
-    usuario: Administrador_Depend
-):
-    return templates.TemplateResponse(
-        request=request, name="panel_administrador.html", context={"usuario": usuario}
-    )
+
 
 @router.get("/profesor")
 async def panel_profesor(
@@ -206,7 +199,7 @@ async def entrar(
         max_age=ACCESS_TOKEN_EXPIRE_MINUTES * 60,
         httponly=True,
         samesite="lax",
-        # En producción, servir la app tras HTTPS y añadir secure=True.
+
     )
     return respuesta
 
@@ -272,7 +265,7 @@ async def seguimiento_horas(
 async def _proyecto_o_404(conexion, proyecto_id: int, profesor_id: int) -> dict:
     proyecto = await obtener_proyecto_del_profesor(conexion, proyecto_id, profesor_id)
     if proyecto is None:
-        # 404 y no 403: no revelamos que el proyecto existe pero es de otro
+
         raise HTTPException(status_code=404, detail="Proyecto no encontrado.")
     return proyecto
 
